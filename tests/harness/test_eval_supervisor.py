@@ -629,7 +629,7 @@ def test_timed_out_cycle_attributes_partial_subset_once(tmp_path, harness_db):
     supervisor._active[4] = EvalCycleHandle(
         cycle_id=4,
         candidate_ids=(evaluated_id, pending_id),
-        started_at=0.0,  # far past -> immediate timeout
+        started_at=time.monotonic() - config.eval_timeout_sec - 1.0,
         timeout_sec=config.eval_timeout_sec,
         workers=(EvalWorkerHandle(process=fake_process, log_handle=fake_log),),
     )

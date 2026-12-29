@@ -46,6 +46,13 @@ def archive_compatibility(solver: str, config_json: str) -> str:
 
 
 def register_archive_compatibility(conn: sqlite3.Connection) -> None:
+    # Replacing a function while another cursor is active fails with SQLITE_BUSY.
+    # The function registry belongs to this connection, including read-only opens.
+    if conn.execute(
+        "SELECT 1 FROM pragma_function_list "
+        "WHERE name='archive_compatibility' AND narg=2 AND type='s' LIMIT 1"
+    ).fetchone():
+        return
     conn.create_function(
         "archive_compatibility", 2, archive_compatibility, deterministic=True
     )

@@ -17,6 +17,18 @@ from harness.governor import import_priors_from_compatible_run_dbs
 from harness.strategy_selection import select_lineages_for_parallel
 
 
+def test_archive_lookup_preserves_active_compatibility_query(harness_db):
+    key = experiment_compatibility(harness_db, 1)
+    rows = harness_db.execute(
+        "SELECT archive_compatibility(constellaration_sha, config_json) "
+        "FROM experiments CROSS JOIN (VALUES (1), (2), (3)) WHERE id=1"
+    )
+    assert rows.fetchone()[0] == key
+    assert compatible_strategy_sha(harness_db, "missing", key) is None
+    assert experiment_compatibility(harness_db, 1) == key
+    assert [row[0] for row in rows] == [key, key]
+
+
 @pytest.mark.parametrize("bounded", [False, True])
 def test_cross_problem_archive_ranking(tmp_path, bounded, real_constellaration):
     keys = {}
