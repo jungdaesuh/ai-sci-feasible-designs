@@ -20,16 +20,24 @@ jobs:
     needs: lint
     env:
       AI_SCIENTIST_ALLOW_PHYSICS_MOCKS: "1"
-      PIP_CONSTRAINT: constraints/ci.txt
-      PIP_EXTRA_INDEX_URL: https://download.pytorch.org/whl/cpu
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.10"
           cache: "pip"
-      - name: Install dependencies
+          cache-dependency-path: |
+            pyproject.toml
+            constraints/ci.txt
+      - name: Install the Linux proposal sandbox
         run: |
-          pip install -e ".[test,optimization,datasets]"
+          if ! command -v bwrap; then
+            sudo apt-get update
+            sudo apt-get install -y bubblewrap
+          fi
+      - name: Install dependencies
+        env:
+          PIP_EXTRA_INDEX_URL: https://download.pytorch.org/whl/cpu
+        run: python -m pip install -c constraints/ci.txt -e ".[test,optimization,datasets]"
       - name: Run tests
-        run: pytest -m "not integration and not slow" tests/
+        run: python -m pytest -m "not integration and not slow" tests/
