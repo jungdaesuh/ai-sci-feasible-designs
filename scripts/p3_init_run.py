@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
+import sqlite3
 import sys
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -23,6 +23,8 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from ai_scientist.memory.schema import init_db
+from harness.strategy_config import DEFAULT_P1_SEARCH_POLICY
+from scripts import p3_worker
 
 
 @dataclass(frozen=True)
@@ -36,18 +38,12 @@ class RunMeta:
     workers: int
     git_sha: str
     constellaration_sha: str
+    evaluation_provenance: dict
     notes: str | None = None
 
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
-
-
-def _git_sha(repo: Path) -> str:
-    out = subprocess.check_output(
-        ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True
-    )
-    return out.strip()
 
 
 def _insert_experiment(
@@ -58,12 +54,12 @@ def _insert_experiment(
     constellaration_sha: str,
     notes: str | None,
 ) -> int:
-    import sqlite3
-
     conn = sqlite3.connect(str(db_path))
     try:
         cursor = conn.execute(
-            "INSERT INTO experiments (started_at, config_json, git_sha, constellaration_sha, notes) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO experiments "
+            "(started_at, config_json, git_sha, constellaration_sha, notes) "
+            "VALUES (?, ?, ?, ?, ?)",
             (
                 _utc_now_iso(),
                 json.dumps(config_payload, separators=(",", ":")),
@@ -82,6 +78,7 @@ def _insert_experiment(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Initialize a P3 run directory.")
+    parser.add_argument("--problem", choices=["p1", "p2", "p3"], default="p3")
     parser.add_argument(
         "--db",
         type=Path,
@@ -117,28 +114,31 @@ def main() -> None:
     init_db(args.db)
 
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
-    run_id = f"{stamp}_p3_{args.tag}"
+    run_id = f"{stamp}_{args.problem}_{args.tag}"
     run_dir = args.run_root / run_id
     (run_dir / "candidates").mkdir(parents=True, exist_ok=False)
     (run_dir / "eval").mkdir(parents=True, exist_ok=False)
     (run_dir / "batches").mkdir(parents=True, exist_ok=False)
     (run_dir / "submissions").mkdir(parents=True, exist_ok=False)
 
-    repo_root = Path(__file__).resolve().parents[1]
-    git_sha = _git_sha(repo_root)
-    try:
-        constellaration_sha = _git_sha(repo_root / "constellaration")
-    except subprocess.CalledProcessError:
-        constellaration_sha = "unknown"
+    provenance = p3_worker._runtime_provenance(
+        p3_worker._evaluation_settings(str(args.problem))
+    )
+    git_sha = str(provenance["git_sha"] or "unknown")
+    constellaration_sha = str(provenance["solver_compatibility_key"])
 
     config_payload = {
-        "problem": "p3",
+        "problem": str(args.problem),
         "run_id": run_id,
         "run_dir": str(run_dir),
         "tag": args.tag,
         "workers": int(args.workers),
         "created_at": _utc_now_iso(),
+        "evaluation_provenance": p3_worker._provenance_expectations(provenance),
+        "initial_runtime_provenance": provenance,
     }
+    if args.problem == "p1":
+        config_payload["p1_search_policy"] = DEFAULT_P1_SEARCH_POLICY
     experiment_id = _insert_experiment(
         db_path=args.db,
         config_payload=config_payload,
@@ -157,6 +157,7 @@ def main() -> None:
         workers=int(args.workers),
         git_sha=git_sha,
         constellaration_sha=constellaration_sha,
+        evaluation_provenance=provenance,
         notes=args.notes,
     )
     (run_dir / "meta.json").write_text(json.dumps(asdict(meta), indent=2))

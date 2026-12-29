@@ -15,6 +15,9 @@ dependencies = [
     "torch>=2.0.0",
     "pydantic>=2.0.0",
     "PyYAML>=6.0",
+    "httpx>=0.27",
+    "pyarrow>=15",
+    "scipy>=1.10",
 ]
 
 [project.optional-dependencies]
@@ -43,9 +46,28 @@ full = [
     "PyYAML>=6.0",
 ]
 
+[tool.setuptools]
+py-modules = [
+    "scripts.harness_status",
+    "scripts.harness_stop",
+    "scripts.p1_model_broker",
+    "scripts.p1_parent_trial",
+    "scripts.p1_past_trial",
+    "scripts.p1_trial_audit",
+    "scripts.p1_trial_inputs",
+    "scripts.p1_trial_records",
+    "scripts.p3_init_run",
+    "scripts.p3_worker",
+]
+
+[tool.setuptools.package-data]
+"harness" = ["DOMAIN.md"]
+"harness.sandbox_policy" = ["seatbelt_base.sbpl", "Apache-2.0.txt"]
+"strategies.library" = ["INDEX.md", "generation/*.md"]
+
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["ai_scientist*"]
+include = ["ai_scientist*", "harness*", "analysis", "analysis.scripts", "strategies.library"]
 exclude = ["tests*", "constellaration*", "vmecpp*", "orchestration*"]
 
 [tool.ruff]
