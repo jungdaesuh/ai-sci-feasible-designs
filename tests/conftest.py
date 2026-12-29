@@ -1,6 +1,7 @@
 import os
 import sys
 import warnings
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -258,6 +259,8 @@ if not _CONSTELLARATION_AVAILABLE and _ALLOW_PHYSICS_MOCKS:
         "constellaration.optimization.settings"
     ].OptimizationSettings = MockPydanticModel
 
+    # An explicit attribute survives patch restoration across worker tests.
+    sys.modules["constellaration.forward_model"].forward_model = MagicMock()
     # Configure forward_model to return (metrics, info) tuple
     sys.modules["constellaration.forward_model"].forward_model.return_value = (
         MagicMock(),
@@ -423,4 +426,51 @@ def pytest_configure(config):
     )
     config.addinivalue_line(
         "markers", "slow: mark test as slow (involves physics calculations)"
+    )
+
+
+@pytest.fixture
+def real_constellaration():
+    """Some unit tests need actual geometry, scoring, or dependency files."""
+    if _ALLOW_PHYSICS_MOCKS and not _CONSTELLARATION_AVAILABLE:
+        pytest.skip(
+            "requires installed ConStellaration, unavailable with physics mocks"
+        )
+
+
+@pytest.fixture
+def worker_runtime(tmp_path, monkeypatch):
+    """Give the mock backend stable files and serializable worker settings."""
+    if _CONSTELLARATION_AVAILABLE or not _ALLOW_PHYSICS_MOCKS:
+        return
+
+    for name in ("vmecpp", "constellaration.forward_model"):
+        module = tmp_path / name / "__init__.py"
+        module.parent.mkdir()
+        module.write_text("# synthetic worker dependency\n")
+        monkeypatch.setattr(sys.modules[name], "__file__", str(module), raising=False)
+
+    class Settings:
+        vmec_preset_settings = SimpleNamespace(fidelity="high_fidelity")
+        boozer_preset_settings = None
+        turbulent_settings = None
+
+        def __init__(self):
+            self.qi_settings = SimpleNamespace(n_field_lines=8)
+
+        def model_dump(self):
+            return {"qi_settings": vars(self.qi_settings)}
+
+        @classmethod
+        def default_high_fidelity(cls):
+            return cls()
+
+        @classmethod
+        def default_high_fidelity_skip_qi(cls):
+            return cls()
+
+    monkeypatch.setattr(
+        sys.modules["constellaration.forward_model"],
+        "ConstellarationSettings",
+        Settings,
     )
